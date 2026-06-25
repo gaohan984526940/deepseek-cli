@@ -133,10 +133,11 @@ describe('tools: argument parse error', () => {
 
 describe('TOOLS export', () => {
   test('exports read_file, write_file, run_shell definitions', () => {
-    expect(tools.TOOLS).toHaveLength(3)
+    expect(tools.TOOLS).toHaveLength(4)
     const names = tools.TOOLS.map((t: { name: string }) => t.name)
     expect(names).toContain('read_file')
     expect(names).toContain('write_file')
     expect(names).toContain('run_shell')
+    expect(names).toContain('fetch_url')
   })
 })

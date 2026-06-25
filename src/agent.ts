@@ -9,6 +9,7 @@ export const SYSTEM_PROMPT = `你是一个智能终端助手，可以通过工�
 - read_file: 读取文件内容
 - write_file: 写入文件内容（覆盖）
 - run_shell: 执行 shell 命令
+- fetch_url: 发起 HTTP GET 请求，获取网页或 API 内容
 
 规则：
 - 每次工具调用前都需要用户确认，不要一次性发起大量工具调用

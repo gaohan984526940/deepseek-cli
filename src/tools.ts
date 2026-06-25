@@ -72,7 +72,63 @@ const run_shell: Tool = {
   }
 }
 
-export const TOOLS: Tool[] = [read_file, write_file, run_shell]
+const FETCH_TIMEOUT_MS = 15000
+
+const fetch_url: Tool = {
+  name: 'fetch_url',
+  description: '发起 HTTP GET 请求，返回页面的纯文本内容（自动去除 HTML 标签）',
+  parameters: {
+    type: 'object',
+    properties: {
+      url: { type: 'string', description: '要请求的完整 URL（含 http:// 或 https://）' }
+    },
+    required: ['url']
+  },
+  async execute(params) {
+    try {
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
+      const response = await fetch(params.url, {
+        signal: controller.signal,
+        headers: { 'User-Agent': 'Mozilla/5.0 DeepSeek-CLI/1.0' },
+      })
+      clearTimeout(timer)
+
+      if (!response.ok) {
+        return `HTTP 错误: ${response.status} ${response.statusText}`
+      }
+
+      const contentType = response.headers.get('content-type') ?? ''
+      const text = await response.text()
+
+      if (contentType.includes('application/json')) {
+        return text.slice(0, 8000)
+      }
+
+      // Strip HTML tags and collapse whitespace
+      const plain = text
+        .replace(/<script[\s\S]*?<\/script>/gi, '')
+        .replace(/<style[\s\S]*?<\/style>/gi, '')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&nbsp;/g, ' ')
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/\s{2,}/g, ' ')
+        .trim()
+
+      return plain.slice(0, 8000)
+    } catch (err: unknown) {
+      if (err instanceof Error && err.name === 'AbortError') {
+        return `请求超时 (${FETCH_TIMEOUT_MS / 1000}s)`
+      }
+      return String(err instanceof Error ? err.message : err)
+    }
+  }
+}
+
+export const TOOLS: Tool[] = [read_file, write_file, run_shell, fetch_url]
 
 const toolMap = new Map<string, Tool>(TOOLS.map(t => [t.name, t]))
 
