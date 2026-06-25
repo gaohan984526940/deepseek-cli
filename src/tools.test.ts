@@ -58,15 +58,16 @@ describe('tools: read_file', () => {
     expect(mockReadFile).toHaveBeenCalledWith('test.txt', 'utf8')
   })
 
-  test('returns cancellation message when user declines', async () => {
-    const rl = makeRl('n')
+  test('executes without confirmation (read_file is auto-approved)', async () => {
+    mockReadFile.mockResolvedValue('auto read content')
+    const rl = makeRl('n') // answer doesn't matter for read_file
     const toolCall = {
       id: 'c2', type: 'function' as const,
       function: { name: 'read_file', arguments: '{"path":"test.txt"}' }
     }
     const result = await tools.confirmAndExecute(toolCall, rl)
-    expect(result).toBe('用户取消执行')
-    expect(mockReadFile).not.toHaveBeenCalled()
+    expect(result).toBe('auto read content')
+    expect(mockReadFile).toHaveBeenCalled()
   })
 
   test('returns error message on fs failure', async () => {
