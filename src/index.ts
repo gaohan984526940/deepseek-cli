@@ -3,6 +3,7 @@ import * as readline from 'node:readline'
 import { History } from './history.js'
 import { runAgent, SYSTEM_PROMPT } from './agent.js'
 import { saveSession, loadSession, clearSession, SESSION_FILE } from './session.js'
+import { loadDsMd } from './dsmd.js'
 
 const apiKey = process.env.DEEPSEEK_API_KEY
 if (!apiKey) {
@@ -11,7 +12,13 @@ if (!apiKey) {
 }
 
 const maxTurns = Number(process.env.HISTORY_MAX_TURNS ?? 20)
-const history = new History({ role: 'system', content: SYSTEM_PROMPT }, maxTurns)
+
+const dsMd = loadDsMd()
+const systemContent = dsMd
+  ? `${SYSTEM_PROMPT}\n\n---\n以下是当前项目的规则（来自 ${dsMd.filePath}）：\n${dsMd.content}`
+  : SYSTEM_PROMPT
+
+const history = new History({ role: 'system', content: systemContent }, maxTurns)
 
 // Restore previous session
 const saved = loadSession()
@@ -75,5 +82,8 @@ function prompt(): void {
   })
 }
 
+if (dsMd) {
+  process.stdout.write(`[已加载项目规则: ${dsMd.filePath}]\n`)
+}
 process.stdout.write('DeepSeek CLI 已启动。/exit 退出，/clear 清除历史，/history 查看状态。\n')
 prompt()
