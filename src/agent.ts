@@ -1,6 +1,7 @@
 import * as readline from 'node:readline'
 import { parseStream } from './stream.js'
 import { TOOLS, confirmAndExecute } from './tools.js'
+import { compact } from './compactor.js'
 import type { History } from './history.js'
 import type { Message, ToolCall } from './types.js'
 
@@ -37,6 +38,10 @@ export async function runAgent(
 ): Promise<void> {
   const apiKey = process.env.DEEPSEEK_API_KEY ?? ''
   const model = process.env.DEEPSEEK_MODEL ?? 'deepseek-chat'
+
+  if (history.needsCompaction()) {
+    await compact(history)
+  }
 
   const historyMessages = history.get()
   const turnStartIndex = historyMessages.length

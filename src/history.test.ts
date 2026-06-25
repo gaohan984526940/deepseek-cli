@@ -43,6 +43,42 @@ describe('History', () => {
     expect(messages[1]).toEqual(userMsg(2))
   })
 
+  test('needsCompaction() returns false when tokens are low', () => {
+    const h = new History(systemMsg, 20)
+    h.add([userMsg(1), assistantMsg(1)])
+    expect(h.needsCompaction()).toBe(false)
+  })
+
+  test('needsCompaction() returns true when content is large', () => {
+    const h = new History(systemMsg, 20)
+    const bigMsg: Message = { role: 'user', content: 'x'.repeat(120000) }
+    h.add([bigMsg])
+    expect(h.needsCompaction()).toBe(true)
+  })
+
+  test('extractOldTurns() removes oldest half and returns them', () => {
+    const h = new History(systemMsg, 20)
+    h.add([userMsg(1), assistantMsg(1)])
+    h.add([userMsg(2), assistantMsg(2)])
+    h.add([userMsg(3), assistantMsg(3)])
+    h.add([userMsg(4), assistantMsg(4)])
+    const old = h.extractOldTurns()
+    expect(old).toHaveLength(2)
+    expect(old[0][0]).toEqual(userMsg(1))
+    expect(h.get()).not.toContainEqual(userMsg(1))
+    expect(h.get()).toContainEqual(userMsg(3))
+  })
+
+  test('setSummary() injects summary message after system prompt', () => {
+    const h = new History(systemMsg, 20)
+    h.add([userMsg(1), assistantMsg(1)])
+    h.setSummary('用户讨论了 X 话题')
+    const messages = h.get()
+    expect(messages[0]).toEqual(systemMsg)
+    expect(messages[1].content).toContain('用户讨论了 X 话题')
+    expect(messages[1].role).toBe('user')
+  })
+
   test('turn with tool messages is evicted atomically — never split', () => {
     const h = new History(systemMsg, 1)
     const toolCallMsg: Message = {

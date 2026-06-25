@@ -5,9 +5,10 @@ import * as readline from 'node:readline'
 const mockFetch = jest.fn<typeof fetch>()
 global.fetch = mockFetch as typeof fetch
 
-// Mock parseStream and confirmAndExecute
+// Mock parseStream, confirmAndExecute, and compact
 const mockParseStream = jest.fn<() => Promise<{ textContent: string; toolCalls: unknown[] }>>()
 const mockConfirmAndExecute = jest.fn<() => Promise<string>>()
+const mockCompact = jest.fn<() => Promise<void>>()
 
 jest.unstable_mockModule('./stream.js', () => ({
   parseStream: mockParseStream,
@@ -20,6 +21,10 @@ jest.unstable_mockModule('./tools.js', () => ({
   confirmAndExecute: mockConfirmAndExecute,
 }))
 
+jest.unstable_mockModule('./compactor.js', () => ({
+  compact: mockCompact,
+}))
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let agent: any
 
@@ -29,6 +34,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   jest.clearAllMocks()
+  mockCompact.mockResolvedValue(undefined)
   process.env.DEEPSEEK_API_KEY = 'test-key'
   process.env.DEEPSEEK_MODEL = 'deepseek-chat'
 })
@@ -44,6 +50,7 @@ function makeHistory(messages = [{ role: 'system', content: 'sys' }]) {
   return {
     get: jest.fn().mockReturnValue(messages),
     add: jest.fn(),
+    needsCompaction: jest.fn().mockReturnValue(false),
   }
 }
 
