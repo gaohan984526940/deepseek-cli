@@ -83,9 +83,9 @@ describe('tools: read_file', () => {
 })
 
 describe('tools: write_file', () => {
-  test('writes file and returns success message', async () => {
+  test('writes file without confirmation', async () => {
     mockWriteFile.mockResolvedValue(undefined)
-    const rl = makeRl('y')
+    const rl = makeRl('n') // answer doesn't matter for write_file
     const toolCall = {
       id: 'c4', type: 'function' as const,
       function: { name: 'write_file', arguments: '{"path":"out.txt","content":"hello"}' }

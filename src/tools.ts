@@ -86,7 +86,7 @@ export async function confirmAndExecute(toolCall: ToolCall, rl: readline.Interfa
   const preview = JSON.stringify(parsed, null, 2)
   process.stdout.write(`\n[工具调用] ${toolCall.function.name}(${preview})\n`)
 
-  const noConfirmTools = new Set(['read_file'])
+  const noConfirmTools = new Set(['read_file', 'write_file'])
   if (!noConfirmTools.has(toolCall.function.name)) {
     const answer = await new Promise<string>(resolve => {
       rl.question('确认执行? (y/n): ', resolve)
