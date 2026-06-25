@@ -197,7 +197,38 @@ const grep_files: Tool = {
   }
 }
 
-export const TOOLS: Tool[] = [read_file, write_file, run_shell, fetch_url, glob_files, grep_files]
+const str_replace: Tool = {
+  name: 'str_replace',
+  description: '精准替换文件中的指定文本片段。old_str 必须在文件中唯一匹配，否则报错。适合局部修改代码，避免整文件重写',
+  parameters: {
+    type: 'object',
+    properties: {
+      path: { type: 'string', description: '要修改的文件路径' },
+      old_str: { type: 'string', description: '要被替换的原始文本，必须与文件内容完全一致（包括空格和换行）' },
+      new_str: { type: 'string', description: '替换后的新文本' },
+    },
+    required: ['path', 'old_str', 'new_str']
+  },
+  async execute(params) {
+    try {
+      const content = await fs.promises.readFile(params.path, 'utf8')
+      const occurrences = content.split(params.old_str).length - 1
+      if (occurrences === 0) {
+        return `错误：在 ${params.path} 中找不到匹配的文本\n请确保 old_str 与文件内容完全一致（包括缩进和换行）`
+      }
+      if (occurrences > 1) {
+        return `错误：在 ${params.path} 中找到 ${occurrences} 处匹配，无法确定替换哪一处\n请提供更多上下文使 old_str 唯一`
+      }
+      const updated = content.replace(params.old_str, params.new_str)
+      await fs.promises.writeFile(params.path, updated, 'utf8')
+      return `成功替换 ${params.path}`
+    } catch (err) {
+      return String(err instanceof Error ? err.message : err)
+    }
+  }
+}
+
+export const TOOLS: Tool[] = [read_file, write_file, str_replace, run_shell, fetch_url, glob_files, grep_files]
 
 const toolMap = new Map<string, Tool>(TOOLS.map(t => [t.name, t]))
 

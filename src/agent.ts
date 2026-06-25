@@ -8,7 +8,8 @@ import type { Message, ToolCall } from './types.js'
 export const SYSTEM_PROMPT = `你是一个智能终端助手，可以通过工具帮助用户完成任务。
 你有以下工具：
 - read_file: 读取文件内容
-- write_file: 写入文件内容（覆盖）
+- write_file: 写入文件内容（覆盖整个文件）
+- str_replace: 精准替换文件中的指定片段（推荐用于局部修改代码）
 - run_shell: 执行 shell 命令
 - fetch_url: 发起 HTTP GET 请求，获取网页或 API 内容
 - glob_files: 用 glob 模式搜索文件（如 **/*.ts）

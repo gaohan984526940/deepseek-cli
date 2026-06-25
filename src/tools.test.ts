@@ -131,12 +131,52 @@ describe('tools: argument parse error', () => {
   })
 })
 
+describe('tools: str_replace', () => {
+  test('replaces unique match successfully', async () => {
+    mockReadFile.mockResolvedValue('hello world\nfoo bar')
+    mockWriteFile.mockResolvedValue(undefined)
+    const rl = makeRl('y')
+    const toolCall = {
+      id: 'c7', type: 'function' as const,
+      function: { name: 'str_replace', arguments: '{"path":"a.ts","old_str":"foo bar","new_str":"baz qux"}' }
+    }
+    const result = await tools.confirmAndExecute(toolCall, rl)
+    expect(result).toContain('成功替换')
+    expect(mockWriteFile).toHaveBeenCalledWith('a.ts', 'hello world\nbaz qux', 'utf8')
+  })
+
+  test('returns error when old_str not found', async () => {
+    mockReadFile.mockResolvedValue('hello world')
+    const rl = makeRl('y')
+    const toolCall = {
+      id: 'c8', type: 'function' as const,
+      function: { name: 'str_replace', arguments: '{"path":"a.ts","old_str":"not here","new_str":"x"}' }
+    }
+    const result = await tools.confirmAndExecute(toolCall, rl)
+    expect(result).toContain('找不到')
+    expect(mockWriteFile).not.toHaveBeenCalled()
+  })
+
+  test('returns error when old_str matches multiple times', async () => {
+    mockReadFile.mockResolvedValue('foo\nfoo\nbar')
+    const rl = makeRl('y')
+    const toolCall = {
+      id: 'c9', type: 'function' as const,
+      function: { name: 'str_replace', arguments: '{"path":"a.ts","old_str":"foo","new_str":"baz"}' }
+    }
+    const result = await tools.confirmAndExecute(toolCall, rl)
+    expect(result).toContain('2 处匹配')
+    expect(mockWriteFile).not.toHaveBeenCalled()
+  })
+})
+
 describe('TOOLS export', () => {
   test('exports read_file, write_file, run_shell definitions', () => {
-    expect(tools.TOOLS).toHaveLength(6)
+    expect(tools.TOOLS).toHaveLength(7)
     const names = tools.TOOLS.map((t: { name: string }) => t.name)
     expect(names).toContain('read_file')
     expect(names).toContain('write_file')
+    expect(names).toContain('str_replace')
     expect(names).toContain('run_shell')
     expect(names).toContain('fetch_url')
     expect(names).toContain('glob_files')
