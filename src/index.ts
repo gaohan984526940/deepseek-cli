@@ -2,6 +2,7 @@ import 'dotenv/config'
 import * as readline from 'node:readline'
 import { History } from './history.js'
 import { runAgent, SYSTEM_PROMPT } from './agent.js'
+import { saveSession, loadSession, clearSession, SESSION_FILE } from './session.js'
 
 const apiKey = process.env.DEEPSEEK_API_KEY
 if (!apiKey) {
@@ -12,15 +13,28 @@ if (!apiKey) {
 const maxTurns = Number(process.env.HISTORY_MAX_TURNS ?? 20)
 const history = new History({ role: 'system', content: SYSTEM_PROMPT }, maxTurns)
 
+// Restore previous session
+const saved = loadSession()
+if (saved) {
+  history.restore(saved.turns, saved.summary)
+  process.stdout.write(`[已恢复上次会话，共 ${saved.turns.length} 轮对话]\n`)
+}
+
 const rl = readline.createInterface({
   input: process.stdin,
   output: process.stdout,
 })
 
-process.on('SIGINT', () => {
-  process.stdout.write('\n再见！\n')
+function exit(code = 0): void {
+  saveSession(history.getTurns(), history.getSummaryText())
+  process.stdout.write('再见！\n')
   rl.close()
-  process.exit(0)
+  process.exit(code)
+}
+
+process.on('SIGINT', () => {
+  process.stdout.write('\n')
+  exit(0)
 })
 
 function prompt(): void {
@@ -30,13 +44,29 @@ function prompt(): void {
       prompt()
       return
     }
+
     if (trimmed === '/exit' || trimmed === '/quit') {
-      process.stdout.write('再见！\n')
-      rl.close()
+      exit(0)
       return
     }
+
+    if (trimmed === '/clear') {
+      clearSession()
+      history.restore([], null)
+      process.stdout.write('[会话已清除]\n')
+      prompt()
+      return
+    }
+
+    if (trimmed === '/history') {
+      process.stdout.write(`[当前 ${history.getTurns().length} 轮，约 ${history.estimatedTokens()} tokens，会话保存于 ${SESSION_FILE}]\n`)
+      prompt()
+      return
+    }
+
     try {
       await runAgent(trimmed, history, rl)
+      saveSession(history.getTurns(), history.getSummaryText())
     } catch (err) {
       process.stderr.write(`\n[错误] ${err instanceof Error ? err.message : String(err)}\n`)
     }
@@ -45,5 +75,5 @@ function prompt(): void {
   })
 }
 
-process.stdout.write('DeepSeek CLI 已启动。输入 /exit 或 /quit 退出。\n')
+process.stdout.write('DeepSeek CLI 已启动。/exit 退出，/clear 清除历史，/history 查看状态。\n')
 prompt()

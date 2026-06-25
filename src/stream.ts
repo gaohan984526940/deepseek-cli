@@ -6,7 +6,7 @@ interface AccumulatedToolCall {
   function: { name: string; arguments: string }
 }
 
-export async function parseStream(stream: ReadableStream<Uint8Array>): Promise<StreamResult> {
+export async function parseStream(stream: ReadableStream<Uint8Array>, signal?: AbortSignal): Promise<StreamResult> {
   const accumulated: Record<number, AccumulatedToolCall> = {}
   let textContent = ''
   let buffer = ''
@@ -16,6 +16,7 @@ export async function parseStream(stream: ReadableStream<Uint8Array>): Promise<S
 
   try {
     while (true) {
+      if (signal?.aborted) break
       const { done, value } = await reader.read()
       if (done) break
 

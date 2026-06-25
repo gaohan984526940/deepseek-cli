@@ -58,4 +58,19 @@ export class History {
   estimatedTokens(): number {
     return estimateTokens(this.get())
   }
+
+  // For session persistence
+  getTurns(): Message[][] {
+    return this.turns
+  }
+
+  getSummaryText(): string | null {
+    if (!this.summary) return null
+    return this.summary.content?.replace('[以下是之前对话的摘要]\n', '') ?? null
+  }
+
+  restore(turns: Message[][], summaryText: string | null): void {
+    this.turns = turns.slice(-this.maxTurns)
+    if (summaryText) this.setSummary(summaryText)
+  }
 }

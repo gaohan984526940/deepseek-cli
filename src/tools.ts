@@ -128,7 +128,76 @@ const fetch_url: Tool = {
   }
 }
 
-export const TOOLS: Tool[] = [read_file, write_file, run_shell, fetch_url]
+const glob_files: Tool = {
+  name: 'glob_files',
+  description: '用 glob 模式匹配文件路径，返回匹配的文件列表。例如 **/*.ts 匹配所有 TypeScript 文件',
+  parameters: {
+    type: 'object',
+    properties: {
+      pattern: { type: 'string', description: 'glob 模式，如 src/**/*.ts 或 **/*.json' },
+      cwd: { type: 'string', description: '搜索根目录，默认为当前工作目录' },
+    },
+    required: ['pattern']
+  },
+  async execute(params) {
+    try {
+      const isWin = process.platform === 'win32'
+      const root = params.cwd || '.'
+      const pat = params.pattern
+      let cmd: string
+      if (isWin) {
+        // PowerShell: use Get-ChildItem with -Recurse then filter
+        cmd = `powershell -NoProfile -Command "Get-ChildItem -Path '${root}' -Recurse -File | Where-Object { $_.FullName -like '*${pat.replace(/\*\*/g, '*')}' } | Select-Object -First 200 -ExpandProperty FullName"`
+      } else {
+        const name = pat.includes('/') ? pat.split('/').pop()! : pat
+        cmd = `find '${root}' -type f -name '${name}' 2>/dev/null | head -200`
+      }
+      const { stdout } = await execAsync(cmd, { timeout: 15000 })
+      return stdout.trim().slice(0, 8000) || '(无匹配文件)'
+    } catch (err) {
+      return String(err instanceof Error ? err.message : err)
+    }
+  }
+}
+
+const grep_files: Tool = {
+  name: 'grep_files',
+  description: '在文件中搜索匹配的文本内容，返回文件名和匹配行。支持正则表达式',
+  parameters: {
+    type: 'object',
+    properties: {
+      pattern: { type: 'string', description: '搜索的文本或正则表达式' },
+      path: { type: 'string', description: '搜索目录或文件路径，默认为当前目录' },
+      glob: { type: 'string', description: '限定搜索的文件类型，如 *.ts 或 *.json' },
+    },
+    required: ['pattern']
+  },
+  async execute(params) {
+    try {
+      const searchPath = params.path || '.'
+      const isWin = process.platform === 'win32'
+      let cmd: string
+
+      if (isWin) {
+        const include = params.glob ? `-Include '${params.glob}'` : ''
+        cmd = `powershell -Command "Get-ChildItem -Recurse ${include} '${searchPath}' | Select-String -Pattern '${params.pattern.replace(/'/g, "''")}' | Select-Object -First 100 | ForEach-Object { $_.ToString() }"`
+      } else {
+        const include = params.glob ? `--include='${params.glob}'` : ''
+        cmd = `grep -rn ${include} --color=never -m 3 '${params.pattern.replace(/'/g, "\\'")}' '${searchPath}' 2>/dev/null | head -100`
+      }
+
+      const { stdout } = await execAsync(cmd, { timeout: 15000 })
+      return stdout.trim().slice(0, 8000) || '(无匹配结果)'
+    } catch (err: unknown) {
+      // grep exits with code 1 when no matches — not a real error
+      const e = err as { code?: number; stdout?: string }
+      if (e.code === 1) return '(无匹配结果)'
+      return String(err instanceof Error ? (err as Error).message : err)
+    }
+  }
+}
+
+export const TOOLS: Tool[] = [read_file, write_file, run_shell, fetch_url, glob_files, grep_files]
 
 const toolMap = new Map<string, Tool>(TOOLS.map(t => [t.name, t]))
 
