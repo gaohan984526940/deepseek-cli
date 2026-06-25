@@ -15,10 +15,10 @@ export const SYSTEM_PROMPT = `你是一个智能终端助手，可以通过工�
 规则：
 - 路径相对于用户当前工作目录
 - 遇到错误时如实告知用户
-- 每轮最多调用 20 次工具，合理规划步骤避免浪费`
+- 每轮最多调用 50 次工具，合理规划步骤避免浪费`
 
 const API_URL = 'https://api.deepseek.com/chat/completions'
-const MAX_TOOL_CALLS = 20
+const MAX_TOOL_CALLS = 50
 
 function getToolsSchema() {
   return TOOLS.map(t => ({
