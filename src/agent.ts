@@ -13,12 +13,12 @@ export const SYSTEM_PROMPT = `你是一个智能终端助手，可以通过工�
 - fetch_url: 发起 HTTP GET 请求，获取网页或 API 内容
 
 规则：
-- 每次工具调用前都需要用户确认，不要一次性发起大量工具调用
 - 路径相对于用户当前工作目录
-- 遇到错误时如实告知用户`
+- 遇到错误时如实告知用户
+- 每轮最多调用 20 次工具，合理规划步骤避免浪费`
 
 const API_URL = 'https://api.deepseek.com/chat/completions'
-const MAX_TOOL_CALLS = 10
+const MAX_TOOL_CALLS = 20
 
 function getToolsSchema() {
   return TOOLS.map(t => ({
@@ -86,9 +86,10 @@ export async function runAgent(
       tool_calls: toolCalls as ToolCall[],
     })
 
+    let capReached = false
     for (const toolCall of toolCalls as ToolCall[]) {
       if (toolCallCount >= MAX_TOOL_CALLS) {
-        process.stdout.write('\n[已达到工具调用上限]\n')
+        capReached = true
         messages.push({
           role: 'tool',
           tool_call_id: toolCall.id,
@@ -103,6 +104,11 @@ export async function runAgent(
           content: result,
         })
       }
+    }
+
+    if (capReached) {
+      process.stdout.write('\n[已达到工具调用上限，停止]\n')
+      break
     }
   }
 
