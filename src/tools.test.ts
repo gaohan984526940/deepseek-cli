@@ -1,0 +1,133 @@
+import { jest, describe, beforeEach, beforeAll, afterEach, test, expect } from '@jest/globals'
+import * as readline from 'node:readline'
+
+// ESM-compatible mock pattern: use jest.unstable_mockModule for Node built-ins
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const mockReadFile = jest.fn<() => Promise<any>>()
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const mockWriteFile = jest.fn<() => Promise<any>>()
+
+jest.unstable_mockModule('node:fs', () => ({
+  default: { promises: { readFile: mockReadFile, writeFile: mockWriteFile } },
+  promises: { readFile: mockReadFile, writeFile: mockWriteFile },
+}))
+
+jest.unstable_mockModule('node:child_process', () => ({
+  default: { exec: jest.fn() },
+  exec: jest.fn(),
+}))
+
+jest.unstable_mockModule('node:util', () => ({
+  default: { promisify: (fn: unknown) => fn },
+  promisify: (fn: unknown) => fn,
+}))
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let tools: any
+
+beforeAll(async () => {
+  tools = await import('./tools.js')
+})
+
+beforeEach(() => {
+  mockReadFile.mockReset()
+  mockWriteFile.mockReset()
+})
+
+afterEach(() => {
+  jest.clearAllMocks()
+})
+
+function makeRl(answer: string): readline.Interface {
+  return {
+    question: (_prompt: string, cb: (ans: string) => void) => cb(answer),
+    close: jest.fn(),
+  } as unknown as readline.Interface
+}
+
+describe('tools: read_file', () => {
+  test('returns file content when user confirms', async () => {
+    mockReadFile.mockResolvedValue('file content')
+    const rl = makeRl('y')
+    const toolCall = {
+      id: 'c1', type: 'function' as const,
+      function: { name: 'read_file', arguments: '{"path":"test.txt"}' }
+    }
+    const result = await tools.confirmAndExecute(toolCall, rl)
+    expect(result).toBe('file content')
+    expect(mockReadFile).toHaveBeenCalledWith('test.txt', 'utf8')
+  })
+
+  test('returns cancellation message when user declines', async () => {
+    const rl = makeRl('n')
+    const toolCall = {
+      id: 'c2', type: 'function' as const,
+      function: { name: 'read_file', arguments: '{"path":"test.txt"}' }
+    }
+    const result = await tools.confirmAndExecute(toolCall, rl)
+    expect(result).toBe('用户取消执行')
+    expect(mockReadFile).not.toHaveBeenCalled()
+  })
+
+  test('returns error message on fs failure', async () => {
+    mockReadFile.mockRejectedValue(new Error('ENOENT: no such file'))
+    const rl = makeRl('y')
+    const toolCall = {
+      id: 'c3', type: 'function' as const,
+      function: { name: 'read_file', arguments: '{"path":"missing.txt"}' }
+    }
+    const result = await tools.confirmAndExecute(toolCall, rl)
+    expect(result).toContain('ENOENT')
+  })
+})
+
+describe('tools: write_file', () => {
+  test('writes file and returns success message', async () => {
+    mockWriteFile.mockResolvedValue(undefined)
+    const rl = makeRl('y')
+    const toolCall = {
+      id: 'c4', type: 'function' as const,
+      function: { name: 'write_file', arguments: '{"path":"out.txt","content":"hello"}' }
+    }
+    const result = await tools.confirmAndExecute(toolCall, rl)
+    expect(result).toContain('out.txt')
+    expect(mockWriteFile).toHaveBeenCalledWith('out.txt', 'hello', 'utf8')
+  })
+})
+
+describe('tools: run_shell', () => {
+  test('returns cancellation when user declines run_shell', async () => {
+    const rl = makeRl('n')
+    const toolCall = {
+      id: 'c5', type: 'function' as const,
+      function: { name: 'run_shell', arguments: '{"command":"ls"}' }
+    }
+    const result = await tools.confirmAndExecute(toolCall, rl)
+    expect(result).toBe('用户取消执行')
+  })
+})
+
+describe('tools: argument parse error', () => {
+  test('returns error message when arguments contain parse error marker', async () => {
+    const rl = makeRl('y')
+    const toolCall = {
+      id: 'c6', type: 'function' as const,
+      function: {
+        name: 'read_file',
+        arguments: JSON.stringify({ error: '工具参数解析失败', raw: 'bad json' })
+      }
+    }
+    const result = await tools.confirmAndExecute(toolCall, rl)
+    expect(result).toContain('工具参数解析失败')
+  })
+})
+
+describe('TOOLS export', () => {
+  test('exports read_file, write_file, run_shell definitions', () => {
+    expect(tools.TOOLS).toHaveLength(3)
+    const names = tools.TOOLS.map((t: { name: string }) => t.name)
+    expect(names).toContain('read_file')
+    expect(names).toContain('write_file')
+    expect(names).toContain('run_shell')
+  })
+})
