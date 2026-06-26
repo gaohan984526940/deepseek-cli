@@ -1,0 +1,1881 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CLI Diff Review — Interactive Prototype</title>
+<style>
+  /* ─── Reset & Base ─── */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:           #1e1e1e;
+    --bg-panel:     #252526;
+    --bg-header:    #2d2d30;
+    --bg-border:    #3e3e42;
+    --bg-del:       #3d1111;
+    --bg-del-gutter:#5a1a1a;
+    --bg-add:       #0d2d0d;
+    --bg-add-gutter:#1a4a1a;
+    --bg-context:   #1e1e1e;
+    --bg-hunk:      #1a2433;
+    --bg-btn-accept:#1c4a1c;
+    --bg-btn-reject:#4a1c1c;
+    --bg-btn-hover-accept:#2d7a2d;
+    --bg-btn-hover-reject:#7a2d2d;
+    --bg-yolo:      #1a2a3a;
+
+    --fg:           #d4d4d4;
+    --fg-muted:     #6a737d;
+    --fg-bright:    #e8e8e8;
+    --fg-del:       #ff8080;
+    --fg-add:       #85e89d;
+    --fg-hunk:      #6fb3d2;
+    --fg-path:      #ce9178;
+    --fg-stat-add:  #4ec9b0;
+    --fg-stat-del:  #f48771;
+    --fg-key:       #dcdcaa;
+    --fg-filename:  #9cdcfe;
+    --fg-tool:      #c586c0;
+    --fg-sep:       #555d69;
+    --fg-ln:        #495057;
+
+    --green:        #4ec9b0;
+    --red:          #f48771;
+    --yellow:       #dcdcaa;
+    --blue:         #569cd6;
+    --purple:       #c586c0;
+    --cyan:         #4fc1ff;
+
+    --radius:       4px;
+    --font-mono:    'JetBrains Mono', 'Cascadia Code', 'Fira Code', 'Consolas', 'Monaco', monospace;
+    --font-sans:    'IBM Plex Sans', system-ui, sans-serif;
+    --fs-sm:        12px;
+    --fs-base:      13px;
+    --fs-lg:        14px;
+  }
+
+  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+  body {
+    background: #141414;
+    font-family: var(--font-mono);
+    font-size: var(--fs-base);
+    color: var(--fg);
+    min-height: 100vh;
+    padding: 24px 16px;
+    line-height: 1.5;
+  }
+
+  /* ─── Layout ─── */
+  .demo-wrapper {
+    max-width: 960px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 32px;
+  }
+
+  .demo-label {
+    font-family: var(--font-sans);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--fg-muted);
+    margin-bottom: 8px;
+    padding-left: 4px;
+  }
+
+  /* ─── Terminal Window Frame ─── */
+  .terminal {
+    background: var(--bg);
+    border: 1px solid var(--bg-border);
+    border-radius: 8px;
+    overflow: hidden;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.6), 0 0 0 1px rgba(255,255,255,0.05);
+    font-size: var(--fs-base);
+    transition: box-shadow 0.2s;
+  }
+
+  .terminal-titlebar {
+    background: var(--bg-header);
+    padding: 10px 16px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border-bottom: 1px solid var(--bg-border);
+    user-select: none;
+  }
+
+  .titlebar-dots {
+    display: flex;
+    gap: 6px;
+  }
+
+  .dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+  }
+  .dot-red    { background: #ff5f57; }
+  .dot-yellow { background: #febc2e; }
+  .dot-green  { background: #28c840; }
+
+  .titlebar-title {
+    flex: 1;
+    text-align: center;
+    font-size: 11px;
+    color: var(--fg-muted);
+    letter-spacing: 0.04em;
+  }
+
+  /* ─── Shell Prompt / Context Lines ─── */
+  .shell-context {
+    padding: 10px 16px;
+    background: var(--bg-panel);
+    border-bottom: 1px solid var(--bg-border);
+    color: var(--fg-muted);
+    font-size: var(--fs-sm);
+    line-height: 1.8;
+  }
+
+  .shell-context .prompt-line {
+    display: flex;
+    gap: 6px;
+    align-items: baseline;
+  }
+
+  .prompt-symbol { color: var(--green); font-weight: 600; }
+  .prompt-cmd    { color: var(--fg); }
+  .prompt-arg    { color: var(--fg-path); }
+  .prompt-flag   { color: var(--blue); }
+
+  .ai-line {
+    color: var(--purple);
+    padding-top: 4px;
+  }
+
+  /* ─── Diff Panel Header ─── */
+  .diff-header {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    padding: 8px 0 0;
+    background: var(--bg-panel);
+    border-bottom: 1px solid var(--bg-border);
+  }
+
+  .diff-tool-badge {
+    background: var(--bg-header);
+    border: 1px solid var(--bg-border);
+    border-bottom: none;
+    padding: 4px 14px;
+    font-size: var(--fs-sm);
+    color: var(--fg-tool);
+    font-weight: 600;
+    margin-left: 16px;
+    border-radius: var(--radius) var(--radius) 0 0;
+    letter-spacing: 0.03em;
+  }
+
+  .diff-header-inner {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 6px 16px 6px 12px;
+    flex: 1;
+    border-top: 1px solid var(--bg-border);
+    margin-top: -1px;
+    background: var(--bg-header);
+  }
+
+  .diff-filepath {
+    color: var(--fg-filename);
+    font-weight: 500;
+    font-size: var(--fs-base);
+    flex: 1;
+  }
+
+  .diff-filepath .dir-part {
+    color: var(--fg-muted);
+  }
+
+  .diff-stat {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: var(--fs-sm);
+    white-space: nowrap;
+  }
+
+  .stat-add {
+    color: var(--fg-add);
+    font-weight: 600;
+  }
+  .stat-del {
+    color: var(--fg-del);
+    font-weight: 600;
+  }
+  .stat-bar {
+    display: inline-flex;
+    gap: 2px;
+  }
+  .stat-bar-seg {
+    width: 7px;
+    height: 10px;
+    border-radius: 1px;
+  }
+  .stat-bar-seg.add { background: var(--fg-add); }
+  .stat-bar-seg.del { background: var(--fg-del); }
+  .stat-bar-seg.neu { background: var(--fg-muted); opacity: 0.4; }
+
+  /* ─── Diff Content ─── */
+  .diff-content {
+    overflow-x: auto;
+    background: var(--bg);
+  }
+
+  .diff-table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+  }
+
+  .diff-table col.ln-old  { width: 44px; }
+  .diff-table col.ln-new  { width: 44px; }
+  .diff-table col.sign    { width: 20px; }
+  .diff-table col.code    { width: calc(100% - 108px); }
+
+  .diff-table td {
+    padding: 0;
+    white-space: pre;
+    font-family: var(--font-mono);
+    font-size: var(--fs-base);
+    line-height: 20px;
+    vertical-align: top;
+  }
+
+  /* Line numbers */
+  .ln {
+    text-align: right;
+    padding: 0 8px;
+    color: var(--fg-ln);
+    user-select: none;
+    font-size: 11px;
+    border-right: 1px solid var(--bg-border);
+    background: var(--bg-panel);
+  }
+  .ln-old { border-right: none; }
+  .ln-new { border-right: 1px solid var(--bg-border); }
+
+  /* Sign column */
+  .sign-cell {
+    text-align: center;
+    font-weight: 700;
+    padding: 0 2px;
+    user-select: none;
+  }
+
+  /* Code column */
+  .code-cell {
+    padding: 0 12px 0 6px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Row types */
+  tr.line-del .ln,
+  tr.line-del .sign-cell,
+  tr.line-del .code-cell {
+    background: var(--bg-del);
+  }
+  tr.line-del .ln        { background: var(--bg-del-gutter); }
+  tr.line-del .sign-cell { color: var(--fg-del); }
+  tr.line-del .code-cell { color: #ffb3b3; }
+
+  tr.line-add .ln,
+  tr.line-add .sign-cell,
+  tr.line-add .code-cell {
+    background: var(--bg-add);
+  }
+  tr.line-add .ln        { background: var(--bg-add-gutter); }
+  tr.line-add .sign-cell { color: var(--fg-add); }
+  tr.line-add .code-cell { color: #b5f5c3; }
+
+  tr.line-ctx .sign-cell { color: transparent; }
+  tr.line-ctx .code-cell { color: var(--fg); }
+
+  tr.line-hunk .ln,
+  tr.line-hunk .sign-cell,
+  tr.line-hunk .code-cell {
+    background: var(--bg-hunk);
+    color: var(--fg-hunk);
+    font-style: normal;
+  }
+  tr.line-hunk td { border-top: 1px solid #1e3a4a; border-bottom: 1px solid #1e3a4a; }
+
+  /* Inline word-level diff highlight */
+  .word-del {
+    background: #7a2020;
+    border-radius: 2px;
+    padding: 0 1px;
+  }
+  .word-add {
+    background: #1a5a1a;
+    border-radius: 2px;
+    padding: 0 1px;
+  }
+
+  /* Collapsed hunk */
+  tr.line-collapsed td {
+    background: #1a1a2e;
+    color: var(--fg-muted);
+    text-align: center;
+    padding: 4px;
+    font-size: var(--fs-sm);
+    border-top: 1px dashed var(--bg-border);
+    border-bottom: 1px dashed var(--bg-border);
+    cursor: pointer;
+  }
+  tr.line-collapsed:hover td { background: #20203a; color: var(--fg); }
+
+  /* File-level header row (for write_file new sections) */
+  tr.line-file-header td {
+    padding: 6px 12px;
+    background: var(--bg-header);
+    color: var(--fg-muted);
+    font-size: var(--fs-sm);
+    border-top: 1px solid var(--bg-border);
+    border-bottom: 1px solid var(--bg-border);
+  }
+  tr.line-file-header .file-a { color: #f48771; }
+  tr.line-file-header .file-b { color: var(--fg-add); }
+
+  /* ─── Footer / Action Bar ─── */
+  .diff-footer {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    padding: 10px 16px;
+    background: var(--bg-panel);
+    border-top: 1px solid var(--bg-border);
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .action-hint {
+    flex: 1;
+    font-size: var(--fs-sm);
+    color: var(--fg-muted);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    align-items: center;
+  }
+
+  .key-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  kbd {
+    display: inline-block;
+    padding: 1px 6px;
+    background: var(--bg-header);
+    border: 1px solid var(--bg-border);
+    border-radius: 3px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--fg-bright);
+    line-height: 1.5;
+    box-shadow: 0 1px 0 var(--bg-border);
+  }
+
+  .key-sep { color: var(--fg-sep); font-size: 10px; }
+
+  .action-btns {
+    display: flex;
+    gap: 8px;
+  }
+
+  .btn {
+    padding: 5px 18px;
+    border-radius: var(--radius);
+    border: 1px solid;
+    cursor: pointer;
+    font-family: var(--font-mono);
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    transition: background 0.15s, border-color 0.15s, transform 0.1s;
+    outline: none;
+    user-select: none;
+  }
+
+  .btn-accept {
+    background: var(--bg-btn-accept);
+    border-color: #2d5a2d;
+    color: var(--fg-add);
+  }
+  .btn-accept:hover {
+    background: var(--bg-btn-hover-accept);
+    border-color: #4a9a4a;
+    color: #d4f5d4;
+  }
+  .btn-accept:active { transform: scale(0.97); }
+
+  .btn-reject {
+    background: var(--bg-btn-reject);
+    border-color: #5a2d2d;
+    color: var(--fg-del);
+  }
+  .btn-reject:hover {
+    background: var(--bg-btn-hover-reject);
+    border-color: #9a4a4a;
+    color: #f5d4d4;
+  }
+  .btn-reject:active { transform: scale(0.97); }
+
+  .btn-editor {
+    background: transparent;
+    border-color: var(--bg-border);
+    color: var(--fg-muted);
+  }
+  .btn-editor:hover {
+    background: var(--bg-header);
+    border-color: #666;
+    color: var(--fg);
+  }
+
+  /* ─── Result Overlay ─── */
+  .result-overlay {
+    display: none;
+    padding: 12px 16px;
+    font-size: var(--fs-base);
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    border-top: 1px solid var(--bg-border);
+    align-items: center;
+    gap: 10px;
+  }
+
+  .result-overlay.accepted {
+    display: flex;
+    background: #0d2d0d;
+    color: var(--fg-add);
+    border-top-color: #1a4a1a;
+  }
+  .result-overlay.rejected {
+    display: flex;
+    background: #2d0d0d;
+    color: var(--fg-del);
+    border-top-color: #4a1a1a;
+  }
+
+  .result-icon {
+    font-size: 16px;
+  }
+
+  /* ─── YOLO Mode Banner ─── */
+  .yolo-banner {
+    background: var(--bg-yolo);
+    border: 1px solid #2a4a6a;
+    border-radius: 6px;
+    padding: 10px 16px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: var(--fs-sm);
+    color: #6fb3d2;
+  }
+
+  .yolo-badge {
+    background: #1a3a5a;
+    border: 1px solid #2a5a8a;
+    border-radius: 3px;
+    padding: 2px 8px;
+    color: var(--cyan);
+    font-weight: 700;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+  }
+
+  .yolo-file {
+    color: var(--fg-filename);
+  }
+
+  .yolo-progress {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--fg-muted);
+  }
+
+  .spinner {
+    width: 12px;
+    height: 12px;
+    border: 2px solid var(--bg-border);
+    border-top-color: var(--cyan);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ─── Section Dividers ─── */
+  .section-header {
+    font-family: var(--font-sans);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--fg-muted);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 10px;
+  }
+
+  .section-header::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--bg-border);
+  }
+
+  .scenario-num {
+    background: var(--bg-header);
+    border: 1px solid var(--bg-border);
+    border-radius: 50%;
+    width: 20px;
+    height: 20px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    color: var(--fg);
+  }
+
+  /* ─── Info Bar ─── */
+  .info-bar {
+    background: var(--bg-panel);
+    border: 1px solid var(--bg-border);
+    border-radius: var(--radius);
+    padding: 8px 14px;
+    font-size: 11px;
+    color: var(--fg-muted);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 6px;
+  }
+
+  .info-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--blue);
+    flex-shrink: 0;
+  }
+
+  /* ─── Scenario 3: Write New File ─── */
+  .write-file-badge {
+    color: var(--cyan);
+  }
+
+  /* ─── Scrollable diff ─── */
+  .diff-scroll {
+    max-height: 520px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #3e3e42 transparent;
+  }
+
+  .diff-scroll::-webkit-scrollbar { width: 8px; }
+  .diff-scroll::-webkit-scrollbar-track { background: transparent; }
+  .diff-scroll::-webkit-scrollbar-thumb { background: #3e3e42; border-radius: 4px; }
+
+  /* ─── Syntax-like coloring helpers ─── */
+  .kw   { color: #569cd6; }
+  .str  { color: #ce9178; }
+  .fn   { color: #dcdcaa; }
+  .num  { color: #b5cea8; }
+  .cmt  { color: #6a9955; }
+  .type { color: #4ec9b0; }
+  .op   { color: #d4d4d4; }
+  .var  { color: #9cdcfe; }
+
+  /* subtle pulse on accept hover */
+  @keyframes pulse-green {
+    0%   { box-shadow: 0 0 0 0 rgba(78,201,176,0.4); }
+    70%  { box-shadow: 0 0 0 6px rgba(78,201,176,0); }
+    100% { box-shadow: 0 0 0 0 rgba(78,201,176,0); }
+  }
+
+  .btn-accept:focus { animation: pulse-green 1.2s ease-out; }
+</style>
+</head>
+<body>
+
+<div class="demo-wrapper">
+
+  <!-- ══════════════════════════════════════════════════════════════
+       PAGE TITLE
+  ══════════════════════════════════════════════════════════════ -->
+  <div style="padding: 8px 0 4px;">
+    <div style="font-family: 'JetBrains Mono', monospace; font-size: 18px; color: #e8e8e8; font-weight: 600; letter-spacing: -0.02em;">
+      <span style="color: #4ec9b0;">$</span> deepseek-cli <span style="color: #569cd6;">--diff-review</span>
+    </div>
+    <div style="font-family: 'IBM Plex Sans', sans-serif; font-size: 12px; color: #6a737d; margin-top: 6px; letter-spacing: 0.04em;">
+      CLI Diff Review UI — Interactive Prototype &nbsp;·&nbsp; 3 Scenarios
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════════
+       SCENARIO 1 — str_replace: Partial Replacement
+  ══════════════════════════════════════════════════════════════ -->
+  <div>
+    <div class="section-header">
+      <span class="scenario-num">1</span>
+      str_replace — Partial File Edit
+    </div>
+
+    <div class="info-bar">
+      <span class="info-dot"></span>
+      AI is replacing a function body in an existing file. Context lines (gray) show surrounding code.
+    </div>
+
+    <div class="terminal" id="terminal-1">
+      <div class="terminal-titlebar">
+        <div class="titlebar-dots">
+          <div class="dot dot-red"></div>
+          <div class="dot dot-yellow"></div>
+          <div class="dot dot-green"></div>
+        </div>
+        <div class="titlebar-title">deepseek-cli — bash — 120×40</div>
+      </div>
+
+      <!-- Shell context -->
+      <div class="shell-context">
+        <div class="prompt-line">
+          <span class="prompt-symbol">❯</span>
+          <span class="prompt-cmd">deepseek</span>
+          <span class="prompt-arg">"refactor the retry logic to use exponential backoff"</span>
+        </div>
+        <div class="ai-line">
+          ◆ Using tool <span style="color:#dcdcaa">str_replace</span> — replacing 8 lines in <span style="color:#9cdcfe">src/client/retry.ts</span>
+        </div>
+      </div>
+
+      <!-- Diff Header -->
+      <div class="diff-header">
+        <div class="diff-tool-badge">str_replace</div>
+        <div class="diff-header-inner">
+          <div class="diff-filepath">
+            <span class="dir-part">src/client/</span>retry.ts
+          </div>
+          <div class="diff-stat">
+            <span class="stat-add">+9</span>
+            <span class="stat-del">-5</span>
+            <div class="stat-bar">
+              <div class="stat-bar-seg add"></div>
+              <div class="stat-bar-seg add"></div>
+              <div class="stat-bar-seg add"></div>
+              <div class="stat-bar-seg del"></div>
+              <div class="stat-bar-seg del"></div>
+              <div class="stat-bar-seg neu"></div>
+              <div class="stat-bar-seg neu"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Diff Content -->
+      <div class="diff-scroll">
+        <table class="diff-table">
+          <colgroup>
+            <col class="ln-old">
+            <col class="ln-new">
+            <col class="sign">
+            <col class="code">
+          </colgroup>
+          <tbody>
+            <!-- Hunk header -->
+            <tr class="line-hunk">
+              <td class="ln" colspan="2"></td>
+              <td class="sign-cell"></td>
+              <td class="code-cell">@@ -24,14 +24,18 @@ export class RetryClient {</td>
+            </tr>
+            <!-- Context -->
+            <tr class="line-ctx">
+              <td class="ln ln-old">24</td>
+              <td class="ln ln-new">24</td>
+              <td class="sign-cell"></td>
+              <td class="code-cell">  <span class="kw">async</span> <span class="fn">request</span><span class="op">&lt;</span><span class="type">T</span><span class="op">&gt;</span>(<span class="var">config</span><span class="op">:</span> <span class="type">RequestConfig</span>)<span class="op">:</span> <span class="type">Promise</span><span class="op">&lt;</span><span class="type">T</span><span class="op">&gt;</span> {</td>
+            </tr>
+            <tr class="line-ctx">
+              <td class="ln ln-old">25</td>
+              <td class="ln ln-new">25</td>
+              <td class="sign-cell"></td>
+              <td class="code-cell">    <span class="kw">let</span> <span class="var">attempt</span> <span class="op">=</span> <span class="num">0</span></td>
+            </tr>
+            <!-- Deleted lines -->
+            <tr class="line-del">
+              <td class="ln ln-old">26</td>
+              <td class="ln ln-new"></td>
+              <td class="sign-cell">−</td>
+              <td class="code-cell">    <span class="kw">const</span> <span class="var">delay</span> <span class="op">=</span> <span class="num">1000</span></td>
+            </tr>
+            <tr class="line-del">
+              <td class="ln ln-old">27</td>
+              <td class="ln ln-new"></td>
+              <td class="sign-cell">−</td>
+              <td class="code-cell">    <span class="kw">while</span> (<span class="var">attempt</span> <span class="op">&lt;</span> <span class="kw">this</span><span class="op">.</span><span class="var">maxRetries</span>) {</td>
+            </tr>
+            <tr class="line-del">
+              <td class="ln ln-old">28</td>
+              <td class="ln ln-new"></td>
+              <td class="sign-cell">−</td>
+              <td class="code-cell">      <span class="kw">try</span> { <span class="kw">return</span> <span class="kw">await</span> <span class="fn">fetch</span>(<span class="var">config</span>) }</td>
+            </tr>
+            <tr class="line-del">
+              <td class="ln ln-old">29</td>
+              <td class="ln ln-new"></td>
+              <td class="sign-cell">−</td>
+              <td class="code-cell">      <span class="kw">catch</span> (<span class="var">err</span>) {</td>
+            </tr>
+            <tr class="line-del">
+              <td class="ln ln-old">30</td>
+              <td class="ln ln-new"></td>
+              <td class="sign-cell">−</td>
+              <td class="code-cell">        <span class="var">attempt</span><span class="op">++</span></td>
+            </tr>
+            <tr class="line-del">
+              <td class="ln ln-old">31</td>
+              <td class="ln ln-new"></td>
+              <td class="sign-cell">−</td>
+              <td class="code-cell">        <span class="kw">if</span> (<span class="var">attempt</span> <span class="op">===</span> <span class="kw">this</span><span class="op">.</span><span class="var">maxRetries</span>) <span class="kw">throw</span> <span class="var">err</span></td>
+            </tr>
+            <tr class="line-del">
+              <td class="ln ln-old">32</td>
+              <td class="ln ln-new"></td>
+              <td class="sign-cell">−</td>
+              <td class="code-cell">        <span class="kw">await</span> <span class="fn">sleep</span>(<span class="var">delay</span>)</td>
+            </tr>
+            <!-- Added lines -->
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">26</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">    <span class="kw">const</span> <span class="var">baseDelay</span> <span class="op">=</span> <span class="num">500</span></td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">27</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">    <span class="kw">while</span> (<span class="var">attempt</span> <span class="op">&lt;</span> <span class="kw">this</span><span class="op">.</span><span class="var">maxRetries</span>) {</td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">28</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">      <span class="kw">try</span> {</td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">29</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">        <span class="kw">return</span> <span class="kw">await</span> <span class="fn">fetch</span>(<span class="var">config</span>)</td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">30</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">      } <span class="kw">catch</span> (<span class="var">err</span>) {</td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">31</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">        <span class="var">attempt</span><span class="op">++</span></td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">32</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">        <span class="kw">if</span> (<span class="var">attempt</span> <span class="op">===</span> <span class="kw">this</span><span class="op">.</span><span class="var">maxRetries</span>) <span class="kw">throw</span> <span class="var">err</span></td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">33</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">        <span class="cmt">// exponential backoff with jitter</span></td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">34</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">        <span class="kw">const</span> <span class="var">jitter</span> <span class="op">=</span> <span class="type">Math</span><span class="op">.</span><span class="fn">random</span>() <span class="op">*</span> <span class="num">200</span></td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">35</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">        <span class="kw">await</span> <span class="fn">sleep</span>(<span class="var">baseDelay</span> <span class="op">*</span> <span class="num">2</span> <span class="op">**</span> <span class="var">attempt</span> <span class="op">+</span> <span class="var">jitter</span>)</td>
+            </tr>
+            <!-- Context -->
+            <tr class="line-ctx">
+              <td class="ln ln-old">33</td>
+              <td class="ln ln-new">36</td>
+              <td class="sign-cell"></td>
+              <td class="code-cell">      }</td>
+            </tr>
+            <tr class="line-ctx">
+              <td class="ln ln-old">34</td>
+              <td class="ln ln-new">37</td>
+              <td class="sign-cell"></td>
+              <td class="code-cell">    }</td>
+            </tr>
+            <tr class="line-ctx">
+              <td class="ln ln-old">35</td>
+              <td class="ln ln-new">38</td>
+              <td class="sign-cell"></td>
+              <td class="code-cell">    <span class="kw">throw</span> <span class="kw">new</span> <span class="type">Error</span>(<span class="str">'Max retries exceeded'</span>)</td>
+            </tr>
+            <tr class="line-ctx">
+              <td class="ln ln-old">36</td>
+              <td class="ln ln-new">39</td>
+              <td class="sign-cell"></td>
+              <td class="code-cell">  }</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Footer -->
+      <div class="diff-footer">
+        <div class="action-hint">
+          <span class="key-hint">
+            <kbd>y</kbd><kbd>Enter</kbd> <span class="key-sep">·</span> accept
+          </span>
+          <span class="key-hint">
+            <kbd>n</kbd><kbd>Esc</kbd> <span class="key-sep">·</span> reject
+          </span>
+          <span class="key-hint">
+            <kbd>e</kbd> <span class="key-sep">·</span> open in editor
+          </span>
+          <span class="key-hint">
+            <kbd>d</kbd> <span class="key-sep">·</span> show full diff
+          </span>
+        </div>
+        <div class="action-btns">
+          <button class="btn btn-editor" onclick="openEditor('terminal-1')">e  editor</button>
+          <button class="btn btn-reject" onclick="doReject('terminal-1')">n  reject</button>
+          <button class="btn btn-accept" onclick="doAccept('terminal-1')">y  accept</button>
+        </div>
+      </div>
+
+      <!-- Result overlay -->
+      <div class="result-overlay" id="result-terminal-1"></div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════════
+       SCENARIO 2 — str_replace: Word-Level Diff Highlight
+  ══════════════════════════════════════════════════════════════ -->
+  <div>
+    <div class="section-header">
+      <span class="scenario-num">2</span>
+      str_replace — Inline Word-Level Changes
+    </div>
+
+    <div class="info-bar">
+      <span class="info-dot"></span>
+      Small change on single lines — inline word-diff highlights the exact tokens that changed.
+    </div>
+
+    <div class="terminal" id="terminal-2">
+      <div class="terminal-titlebar">
+        <div class="titlebar-dots">
+          <div class="dot dot-red"></div>
+          <div class="dot dot-yellow"></div>
+          <div class="dot dot-green"></div>
+        </div>
+        <div class="titlebar-title">deepseek-cli — bash — 120×40</div>
+      </div>
+
+      <div class="shell-context">
+        <div class="prompt-line">
+          <span class="prompt-symbol">❯</span>
+          <span class="prompt-cmd">deepseek</span>
+          <span class="prompt-arg">"change the default timeout from 5s to 30s and update the error message"</span>
+        </div>
+        <div class="ai-line">
+          ◆ Using tool <span style="color:#dcdcaa">str_replace</span> — replacing 3 lines in <span style="color:#9cdcfe">src/config/defaults.ts</span>
+        </div>
+      </div>
+
+      <div class="diff-header">
+        <div class="diff-tool-badge">str_replace</div>
+        <div class="diff-header-inner">
+          <div class="diff-filepath">
+            <span class="dir-part">src/config/</span>defaults.ts
+          </div>
+          <div class="diff-stat">
+            <span class="stat-add">+3</span>
+            <span class="stat-del">-3</span>
+            <div class="stat-bar">
+              <div class="stat-bar-seg add"></div>
+              <div class="stat-bar-seg add"></div>
+              <div class="stat-bar-seg del"></div>
+              <div class="stat-bar-seg del"></div>
+              <div class="stat-bar-seg neu"></div>
+              <div class="stat-bar-seg neu"></div>
+              <div class="stat-bar-seg neu"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="diff-scroll">
+        <table class="diff-table">
+          <colgroup>
+            <col class="ln-old">
+            <col class="ln-new">
+            <col class="sign">
+            <col class="code">
+          </colgroup>
+          <tbody>
+            <tr class="line-hunk">
+              <td class="ln" colspan="2"></td>
+              <td class="sign-cell"></td>
+              <td class="code-cell">@@ -8,12 +8,12 @@ export const DEFAULTS = {</td>
+            </tr>
+            <tr class="line-ctx">
+              <td class="ln ln-old">8</td>
+              <td class="ln ln-new">8</td>
+              <td class="sign-cell"></td>
+              <td class="code-cell"><span class="kw">export</span> <span class="kw">const</span> <span class="var">DEFAULTS</span> <span class="op">=</span> {</td>
+            </tr>
+            <tr class="line-ctx">
+              <td class="ln ln-old">9</td>
+              <td class="ln ln-new">9</td>
+              <td class="sign-cell"></td>
+              <td class="code-cell">  <span class="var">baseUrl</span><span class="op">:</span> <span class="str">'https://api.deepseek.com/v1'</span><span class="op">,</span></td>
+            </tr>
+            <tr class="line-del">
+              <td class="ln ln-old">10</td>
+              <td class="ln ln-new"></td>
+              <td class="sign-cell">−</td>
+              <td class="code-cell">  <span class="var">timeout</span><span class="op">:</span> <span class="word-del"><span class="num">5000</span></span><span class="op">,</span>  <span class="cmt">// ms</span></td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">10</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">  <span class="var">timeout</span><span class="op">:</span> <span class="word-add"><span class="num">30000</span></span><span class="op">,</span>  <span class="cmt">// ms</span></td>
+            </tr>
+            <tr class="line-del">
+              <td class="ln ln-old">11</td>
+              <td class="ln ln-new"></td>
+              <td class="sign-cell">−</td>
+              <td class="code-cell">  <span class="var">maxRetries</span><span class="op">:</span> <span class="word-del"><span class="num">3</span></span><span class="op">,</span></td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">11</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">  <span class="var">maxRetries</span><span class="op">:</span> <span class="word-add"><span class="num">5</span></span><span class="op">,</span></td>
+            </tr>
+            <tr class="line-del">
+              <td class="ln ln-old">12</td>
+              <td class="ln ln-new"></td>
+              <td class="sign-cell">−</td>
+              <td class="code-cell">  <span class="var">timeoutMessage</span><span class="op">:</span> <span class="str">'<span class="word-del">Request timed out</span>'</span><span class="op">,</span></td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">12</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">  <span class="var">timeoutMessage</span><span class="op">:</span> <span class="str">'<span class="word-add">Connection timeout after 30s — check your network</span>'</span><span class="op">,</span></td>
+            </tr>
+            <tr class="line-ctx">
+              <td class="ln ln-old">13</td>
+              <td class="ln ln-new">13</td>
+              <td class="sign-cell"></td>
+              <td class="code-cell">  <span class="var">model</span><span class="op">:</span> <span class="str">'deepseek-chat'</span><span class="op">,</span></td>
+            </tr>
+            <tr class="line-ctx">
+              <td class="ln ln-old">14</td>
+              <td class="ln ln-new">14</td>
+              <td class="sign-cell"></td>
+              <td class="code-cell">}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="diff-footer">
+        <div class="action-hint">
+          <span class="key-hint"><kbd>y</kbd><kbd>Enter</kbd> <span class="key-sep">·</span> accept</span>
+          <span class="key-hint"><kbd>n</kbd><kbd>Esc</kbd> <span class="key-sep">·</span> reject</span>
+          <span class="key-hint"><kbd>e</kbd> <span class="key-sep">·</span> open in editor</span>
+        </div>
+        <div class="action-btns">
+          <button class="btn btn-editor" onclick="openEditor('terminal-2')">e  editor</button>
+          <button class="btn btn-reject" onclick="doReject('terminal-2')">n  reject</button>
+          <button class="btn btn-accept" onclick="doAccept('terminal-2')">y  accept</button>
+        </div>
+      </div>
+
+      <div class="result-overlay" id="result-terminal-2"></div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════════
+       SCENARIO 3 — write_file: New File Creation
+  ══════════════════════════════════════════════════════════════ -->
+  <div>
+    <div class="section-header">
+      <span class="scenario-num">3</span>
+      write_file — New File Creation
+    </div>
+
+    <div class="info-bar">
+      <span class="info-dot" style="background:#4fc1ff;"></span>
+      AI is creating a new file. No deletions — all lines shown as additions. Long file truncated with fold indicator.
+    </div>
+
+    <div class="terminal" id="terminal-3">
+      <div class="terminal-titlebar">
+        <div class="titlebar-dots">
+          <div class="dot dot-red"></div>
+          <div class="dot dot-yellow"></div>
+          <div class="dot dot-green"></div>
+        </div>
+        <div class="titlebar-title">deepseek-cli — bash — 120×40</div>
+      </div>
+
+      <div class="shell-context">
+        <div class="prompt-line">
+          <span class="prompt-symbol">❯</span>
+          <span class="prompt-cmd">deepseek</span>
+          <span class="prompt-arg">"create a rate limiter utility class with token bucket algorithm"</span>
+        </div>
+        <div class="ai-line">
+          ◆ Using tool <span style="color:#dcdcaa">write_file</span> — creating new file <span style="color:#9cdcfe">src/utils/rate-limiter.ts</span> <span style="color:#6a737d">(68 lines)</span>
+        </div>
+      </div>
+
+      <!-- File diff header -->
+      <div class="diff-header">
+        <div class="diff-tool-badge write-file-badge">write_file</div>
+        <div class="diff-header-inner">
+          <div class="diff-filepath">
+            <span class="dir-part">src/utils/</span>rate-limiter.ts
+            <span style="color:#4fc1ff; font-size:11px; margin-left:10px; background:#1a2d3a; border:1px solid #2a4a5a; border-radius:3px; padding:1px 7px;">NEW FILE</span>
+          </div>
+          <div class="diff-stat">
+            <span class="stat-add">+68</span>
+            <span class="stat-del">-0</span>
+            <div class="stat-bar">
+              <div class="stat-bar-seg add"></div>
+              <div class="stat-bar-seg add"></div>
+              <div class="stat-bar-seg add"></div>
+              <div class="stat-bar-seg add"></div>
+              <div class="stat-bar-seg add"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Git-style file header rows -->
+      <div class="diff-scroll">
+        <table class="diff-table">
+          <colgroup>
+            <col class="ln-old">
+            <col class="ln-new">
+            <col class="sign">
+            <col class="code">
+          </colgroup>
+          <tbody>
+            <tr class="line-file-header">
+              <td colspan="4">
+                <span class="file-a">--- /dev/null</span>
+              </td>
+            </tr>
+            <tr class="line-file-header">
+              <td colspan="4">
+                <span class="file-b">+++ b/src/utils/rate-limiter.ts</span>
+              </td>
+            </tr>
+            <tr class="line-hunk">
+              <td class="ln" colspan="2"></td>
+              <td class="sign-cell"></td>
+              <td class="code-cell">@@ -0,0 +1,68 @@</td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">1</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell"><span class="cmt">/**</span></td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">2</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell"><span class="cmt"> * Token Bucket Rate Limiter</span></td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">3</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell"><span class="cmt"> * Allows burst requests up to capacity, refills at a steady rate.</span></td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">4</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell"><span class="cmt"> */</span></td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">5</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell"></td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">6</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell"><span class="kw">export interface</span> <span class="type">RateLimiterOptions</span> {</td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">7</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">  <span class="cmt">/** Max tokens (burst capacity) */</span></td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">8</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">  <span class="var">capacity</span><span class="op">:</span> <span class="type">number</span></td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">9</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">  <span class="cmt">/** Tokens added per second */</span></td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">10</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">  <span class="var">refillRate</span><span class="op">:</span> <span class="type">number</span></td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">11</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">}</td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">12</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell"></td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">13</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell"><span class="kw">export class</span> <span class="type">RateLimiter</span> {</td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">14</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">  <span class="kw">private</span> <span class="var">tokens</span><span class="op">:</span> <span class="type">number</span></td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">15</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">  <span class="kw">private</span> <span class="var">lastRefill</span><span class="op">:</span> <span class="type">number</span></td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">16</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">  <span class="kw">private readonly</span> <span class="var">opts</span><span class="op">:</span> <span class="type">RateLimiterOptions</span></td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">17</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell"></td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">18</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">  <span class="fn">constructor</span>(<span class="var">opts</span><span class="op">:</span> <span class="type">RateLimiterOptions</span>) {</td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">19</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">    <span class="kw">this</span><span class="op">.</span><span class="var">opts</span> <span class="op">=</span> <span class="var">opts</span></td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">20</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">    <span class="kw">this</span><span class="op">.</span><span class="var">tokens</span> <span class="op">=</span> <span class="var">opts</span><span class="op">.</span><span class="var">capacity</span></td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">21</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">    <span class="kw">this</span><span class="op">.</span><span class="var">lastRefill</span> <span class="op">=</span> <span class="type">Date</span><span class="op">.</span><span class="fn">now</span>()</td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">22</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">  }</td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">23</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell"></td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">24</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">  <span class="kw">private</span> <span class="fn">refill</span>(): <span class="type">void</span> {</td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">25</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">    <span class="kw">const</span> <span class="var">now</span> <span class="op">=</span> <span class="type">Date</span><span class="op">.</span><span class="fn">now</span>()</td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">26</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">    <span class="kw">const</span> <span class="var">elapsed</span> <span class="op">=</span> (<span class="var">now</span> <span class="op">-</span> <span class="kw">this</span><span class="op">.</span><span class="var">lastRefill</span>) <span class="op">/</span> <span class="num">1000</span></td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">27</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">    <span class="kw">this</span><span class="op">.</span><span class="var">tokens</span> <span class="op">=</span> <span class="type">Math</span><span class="op">.</span><span class="fn">min</span>(</td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">28</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">      <span class="kw">this</span><span class="op">.</span><span class="var">opts</span><span class="op">.</span><span class="var">capacity</span><span class="op">,</span></td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">29</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">      <span class="kw">this</span><span class="op">.</span><span class="var">tokens</span> <span class="op">+</span> <span class="var">elapsed</span> <span class="op">*</span> <span class="kw">this</span><span class="op">.</span><span class="var">opts</span><span class="op">.</span><span class="var">refillRate</span></td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">30</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">    )</td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">31</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">    <span class="kw">this</span><span class="op">.</span><span class="var">lastRefill</span> <span class="op">=</span> <span class="var">now</span></td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">32</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">  }</td>
+            </tr>
+            <!-- Fold indicator -->
+            <tr class="line-collapsed" onclick="expandCollapsed(this, 'terminal-3')">
+              <td colspan="4">
+                ··· 28 more lines — click to expand ···
+              </td>
+            </tr>
+            <!-- Expanded lines (hidden by default) -->
+            <tr class="line-add collapsed-content" style="display:none">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">33</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell"></td>
+            </tr>
+            <tr class="line-add collapsed-content" style="display:none">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">34</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">  <span class="fn">tryAcquire</span>(<span class="var">tokens</span> <span class="op">=</span> <span class="num">1</span>)<span class="op">:</span> <span class="type">boolean</span> {</td>
+            </tr>
+            <tr class="line-add collapsed-content" style="display:none">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">35</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">    <span class="kw">this</span><span class="op">.</span><span class="fn">refill</span>()</td>
+            </tr>
+            <tr class="line-add collapsed-content" style="display:none">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">36</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">    <span class="kw">if</span> (<span class="kw">this</span><span class="op">.</span><span class="var">tokens</span> <span class="op">&gt;=</span> <span class="var">tokens</span>) {</td>
+            </tr>
+            <tr class="line-add collapsed-content" style="display:none">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">37</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">      <span class="kw">this</span><span class="op">.</span><span class="var">tokens</span> <span class="op">-=</span> <span class="var">tokens</span></td>
+            </tr>
+            <tr class="line-add collapsed-content" style="display:none">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">38</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">      <span class="kw">return</span> <span class="kw">true</span></td>
+            </tr>
+            <tr class="line-add collapsed-content" style="display:none">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">39</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">    }</td>
+            </tr>
+            <tr class="line-add collapsed-content" style="display:none">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">40</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">    <span class="kw">return</span> <span class="kw">false</span></td>
+            </tr>
+            <tr class="line-add collapsed-content" style="display:none">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">41</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">  }</td>
+            </tr>
+            <tr class="line-add collapsed-content" style="display:none">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">42</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell"></td>
+            </tr>
+            <tr class="line-add collapsed-content" style="display:none">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">43</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">  <span class="kw">async</span> <span class="fn">acquire</span>(<span class="var">tokens</span> <span class="op">=</span> <span class="num">1</span>): <span class="type">Promise</span><span class="op">&lt;</span><span class="type">void</span><span class="op">&gt;</span> {</td>
+            </tr>
+            <tr class="line-add collapsed-content" style="display:none">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">44</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">    <span class="kw">while</span> (<span class="op">!</span><span class="kw">this</span><span class="op">.</span><span class="fn">tryAcquire</span>(<span class="var">tokens</span>)) {</td>
+            </tr>
+            <tr class="line-add collapsed-content" style="display:none">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">45</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">      <span class="cmt">// wait one refill interval and retry</span></td>
+            </tr>
+            <tr class="line-add collapsed-content" style="display:none">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">46</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">      <span class="kw">await</span> <span class="fn">sleep</span>(<span class="num">1000</span> <span class="op">/</span> <span class="kw">this</span><span class="op">.</span><span class="var">opts</span><span class="op">.</span><span class="var">refillRate</span>)</td>
+            </tr>
+            <tr class="line-add collapsed-content" style="display:none">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">47</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">    }</td>
+            </tr>
+            <tr class="line-add collapsed-content" style="display:none">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">48</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">  }</td>
+            </tr>
+            <tr class="line-add collapsed-content" style="display:none">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">49</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">}</td>
+            </tr>
+            <tr class="line-add collapsed-content" style="display:none">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">50</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell"></td>
+            </tr>
+            <tr class="line-add collapsed-content" style="display:none">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">51</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell"><span class="kw">function</span> <span class="fn">sleep</span>(<span class="var">ms</span><span class="op">:</span> <span class="type">number</span>): <span class="type">Promise</span><span class="op">&lt;</span><span class="type">void</span><span class="op">&gt;</span> {</td>
+            </tr>
+            <tr class="line-add collapsed-content" style="display:none">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">52</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">  <span class="kw">return new</span> <span class="type">Promise</span>(<span class="var">resolve</span> <span class="op">=&gt;</span> <span class="fn">setTimeout</span>(<span class="var">resolve</span><span class="op">,</span> <span class="var">ms</span>))</td>
+            </tr>
+            <tr class="line-add collapsed-content" style="display:none">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">53</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="diff-footer">
+        <div class="action-hint">
+          <span class="key-hint"><kbd>y</kbd><kbd>Enter</kbd> <span class="key-sep">·</span> accept</span>
+          <span class="key-hint"><kbd>n</kbd><kbd>Esc</kbd> <span class="key-sep">·</span> reject</span>
+          <span class="key-hint"><kbd>e</kbd> <span class="key-sep">·</span> open in editor</span>
+          <span style="color:#6a737d; font-size:11px; margin-left:auto;">68 lines total — showing first 32</span>
+        </div>
+        <div class="action-btns">
+          <button class="btn btn-editor" onclick="openEditor('terminal-3')">e  editor</button>
+          <button class="btn btn-reject" onclick="doReject('terminal-3')">n  reject</button>
+          <button class="btn btn-accept" onclick="doAccept('terminal-3')">y  accept</button>
+        </div>
+      </div>
+
+      <div class="result-overlay" id="result-terminal-3"></div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════════
+       SCENARIO 4 — YOLO Mode (auto-accept)
+  ══════════════════════════════════════════════════════════════ -->
+  <div>
+    <div class="section-header">
+      <span class="scenario-num">4</span>
+      YOLO Mode — Auto-Accept (No Review)
+    </div>
+
+    <div class="info-bar">
+      <span class="info-dot" style="background:#dcdcaa;"></span>
+      When <code style="color:#dcdcaa; background:#2a2a1a; padding:1px 5px; border-radius:3px;">--yolo</code> flag is active, changes are applied immediately without prompting.
+    </div>
+
+    <div class="terminal" id="terminal-4">
+      <div class="terminal-titlebar">
+        <div class="titlebar-dots">
+          <div class="dot dot-red"></div>
+          <div class="dot dot-yellow"></div>
+          <div class="dot dot-green"></div>
+        </div>
+        <div class="titlebar-title">deepseek-cli — bash — 120×40</div>
+      </div>
+
+      <div class="shell-context">
+        <div class="prompt-line">
+          <span class="prompt-symbol">❯</span>
+          <span class="prompt-cmd">deepseek</span>
+          <span class="prompt-arg">"add JSDoc to all exported functions"</span>
+          <span class="prompt-flag"> --yolo</span>
+        </div>
+      </div>
+
+      <div style="padding: 12px 16px; background: var(--bg); display: flex; flex-direction: column; gap: 8px;">
+
+        <!-- YOLO item 1: done -->
+        <div class="yolo-banner" style="border-color:#1a4a1a; background:#0d2d0d; color:#85e89d;">
+          <span class="yolo-badge" style="background:#0a2a0a; border-color:#1a5a1a; color:#4ec9b0;">YOLO</span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="flex-shrink:0;"><polyline points="20 6 9 17 4 12"/></svg>
+          <span>Applied <span class="yolo-file">src/client/index.ts</span></span>
+          <span style="margin-left:auto; font-size:11px; color:#4ec9b0;">+12 -0</span>
+        </div>
+
+        <!-- YOLO item 2: done -->
+        <div class="yolo-banner" style="border-color:#1a4a1a; background:#0d2d0d; color:#85e89d;">
+          <span class="yolo-badge" style="background:#0a2a0a; border-color:#1a5a1a; color:#4ec9b0;">YOLO</span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="flex-shrink:0;"><polyline points="20 6 9 17 4 12"/></svg>
+          <span>Applied <span class="yolo-file">src/config/defaults.ts</span></span>
+          <span style="margin-left:auto; font-size:11px; color:#4ec9b0;">+6 -0</span>
+        </div>
+
+        <!-- YOLO item 3: in progress -->
+        <div class="yolo-banner">
+          <span class="yolo-badge">YOLO</span>
+          <div class="spinner"></div>
+          <span>Writing <span class="yolo-file">src/utils/rate-limiter.ts</span></span>
+          <div class="yolo-progress">
+            <span style="font-size:11px;">3 / 7</span>
+          </div>
+        </div>
+
+        <!-- YOLO item 4-7: pending -->
+        <div class="yolo-banner" style="opacity:0.4;">
+          <span class="yolo-badge">YOLO</span>
+          <span style="color:#6a737d;">Pending</span>
+          <span class="yolo-file" style="color:#6a737d;">src/types/api.ts</span>
+        </div>
+        <div class="yolo-banner" style="opacity:0.4;">
+          <span class="yolo-badge">YOLO</span>
+          <span style="color:#6a737d;">Pending</span>
+          <span class="yolo-file" style="color:#6a737d;">src/session/manager.ts</span>
+        </div>
+
+        <!-- Summary -->
+        <div style="padding: 6px 4px; font-size: 11px; color: #6a737d; display: flex; gap: 20px; border-top: 1px solid #2a2a2a; margin-top: 4px; padding-top: 10px;">
+          <span>Files: <span style="color:#e8e8e8;">7 total</span></span>
+          <span>Done: <span style="color:#4ec9b0;">2</span></span>
+          <span>Active: <span style="color:#dcdcaa;">1</span></span>
+          <span>Pending: <span style="color:#6a737d;">4</span></span>
+          <span style="margin-left:auto; color:#c586c0;">--yolo mode — no confirmation required</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════════
+       SCENARIO 5 — write_file: Overwrite Existing File
+  ══════════════════════════════════════════════════════════════ -->
+  <div>
+    <div class="section-header">
+      <span class="scenario-num">5</span>
+      write_file — Full File Overwrite (Existing File)
+    </div>
+
+    <div class="info-bar">
+      <span class="info-dot" style="background:#f48771;"></span>
+      Complete file rewrite: shows warning banner, summary of total changes, with large-diff fold.
+    </div>
+
+    <div class="terminal" id="terminal-5">
+      <div class="terminal-titlebar">
+        <div class="titlebar-dots">
+          <div class="dot dot-red"></div>
+          <div class="dot dot-yellow"></div>
+          <div class="dot dot-green"></div>
+        </div>
+        <div class="titlebar-title">deepseek-cli — bash — 120×40</div>
+      </div>
+
+      <div class="shell-context">
+        <div class="prompt-line">
+          <span class="prompt-symbol">❯</span>
+          <span class="prompt-cmd">deepseek</span>
+          <span class="prompt-arg">"rewrite the session manager with proper cleanup and event emitter pattern"</span>
+        </div>
+        <div class="ai-line">
+          ◆ Using tool <span style="color:#dcdcaa">write_file</span> — overwriting <span style="color:#9cdcfe">src/session/manager.ts</span> <span style="color:#6a737d">(existing file, 42 lines → 89 lines)</span>
+        </div>
+      </div>
+
+      <!-- Warning banner for overwrite -->
+      <div style="padding: 8px 16px; background: #2a1a0a; border-bottom: 1px solid #4a3010; display: flex; align-items: center; gap: 10px; font-size: 12px; color: #dca060;">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        <span>Overwriting existing file — <strong>42 lines will be replaced</strong>. Previous content will be lost unless committed to git.</span>
+        <span style="margin-left:auto; color:#6a737d; font-size:11px; cursor:pointer;" onclick="this.parentElement.style.display='none'">dismiss ✕</span>
+      </div>
+
+      <div class="diff-header">
+        <div class="diff-tool-badge" style="color:#f48771;">write_file</div>
+        <div class="diff-header-inner">
+          <div class="diff-filepath">
+            <span class="dir-part">src/session/</span>manager.ts
+            <span style="color:#f48771; font-size:11px; margin-left:10px; background:#2a1010; border:1px solid #4a2020; border-radius:3px; padding:1px 7px;">OVERWRITE</span>
+          </div>
+          <div class="diff-stat">
+            <span class="stat-add">+89</span>
+            <span class="stat-del">-42</span>
+            <div class="stat-bar">
+              <div class="stat-bar-seg add"></div>
+              <div class="stat-bar-seg add"></div>
+              <div class="stat-bar-seg add"></div>
+              <div class="stat-bar-seg del"></div>
+              <div class="stat-bar-seg del"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="diff-scroll" style="max-height: 300px;">
+        <table class="diff-table">
+          <colgroup>
+            <col class="ln-old">
+            <col class="ln-new">
+            <col class="sign">
+            <col class="code">
+          </colgroup>
+          <tbody>
+            <tr class="line-file-header">
+              <td colspan="4"><span class="file-a">--- a/src/session/manager.ts</span></td>
+            </tr>
+            <tr class="line-file-header">
+              <td colspan="4"><span class="file-b">+++ b/src/session/manager.ts</span></td>
+            </tr>
+            <tr class="line-hunk">
+              <td class="ln" colspan="2"></td>
+              <td class="sign-cell"></td>
+              <td class="code-cell">@@ -1,42 +1,89 @@</td>
+            </tr>
+            <tr class="line-del">
+              <td class="ln ln-old">1</td>
+              <td class="ln ln-new"></td>
+              <td class="sign-cell">−</td>
+              <td class="code-cell"><span class="kw">import</span> { <span class="type">Session</span> } <span class="kw">from</span> <span class="str">'../types'</span></td>
+            </tr>
+            <tr class="line-del">
+              <td class="ln ln-old">2</td>
+              <td class="ln ln-new"></td>
+              <td class="sign-cell">−</td>
+              <td class="code-cell"></td>
+            </tr>
+            <tr class="line-del">
+              <td class="ln ln-old">3</td>
+              <td class="ln ln-new"></td>
+              <td class="sign-cell">−</td>
+              <td class="code-cell"><span class="kw">export class</span> <span class="type">SessionManager</span> {</td>
+            </tr>
+            <tr class="line-del">
+              <td class="ln ln-old">4</td>
+              <td class="ln ln-new"></td>
+              <td class="sign-cell">−</td>
+              <td class="code-cell">  <span class="kw">private</span> <span class="var">sessions</span> <span class="op">=</span> <span class="kw">new</span> <span class="type">Map</span><span class="op">&lt;</span><span class="type">string</span><span class="op">,</span> <span class="type">Session</span><span class="op">&gt;</span>()</td>
+            </tr>
+            <tr class="line-del">
+              <td class="ln ln-old">5</td>
+              <td class="ln ln-new"></td>
+              <td class="sign-cell">−</td>
+              <td class="code-cell"></td>
+            </tr>
+            <tr class="line-del">
+              <td class="ln ln-old">6</td>
+              <td class="ln ln-new"></td>
+              <td class="sign-cell">−</td>
+              <td class="code-cell">  <span class="fn">create</span>(<span class="var">id</span><span class="op">:</span> <span class="type">string</span>): <span class="type">Session</span> {</td>
+            </tr>
+            <tr class="line-del">
+              <td class="ln ln-old">7</td>
+              <td class="ln ln-new"></td>
+              <td class="sign-cell">−</td>
+              <td class="code-cell">    <span class="kw">const</span> <span class="var">s</span> <span class="op">=</span> { <span class="var">id</span><span class="op">,</span> <span class="var">createdAt</span><span class="op">:</span> <span class="type">Date</span><span class="op">.</span><span class="fn">now</span>() }</td>
+            </tr>
+            <tr class="line-del">
+              <td class="ln ln-old">8</td>
+              <td class="ln ln-new"></td>
+              <td class="sign-cell">−</td>
+              <td class="code-cell">    <span class="kw">this</span><span class="op">.</span><span class="var">sessions</span><span class="op">.</span><span class="fn">set</span>(<span class="var">id</span><span class="op">,</span> <span class="var">s</span>)</td>
+            </tr>
+            <tr class="line-del">
+              <td class="ln ln-old">9</td>
+              <td class="ln ln-new"></td>
+              <td class="sign-cell">−</td>
+              <td class="code-cell">    <span class="kw">return</span> <span class="var">s</span></td>
+            </tr>
+            <tr class="line-del">
+              <td class="ln ln-old">10</td>
+              <td class="ln ln-new"></td>
+              <td class="sign-cell">−</td>
+              <td class="code-cell">  }</td>
+            </tr>
+            <tr class="line-collapsed" onclick="expandCollapsed(this, 'terminal-5-old')" style="">
+              <td colspan="4">··· 32 more deleted lines — click to expand ···</td>
+            </tr>
+            <tr class="line-add collapsed-content" style="display:none" id="terminal-5-old-extra">
+              <td class="ln ln-old">11</td><td class="ln ln-new"></td>
+              <td class="sign-cell">−</td>
+              <td class="code-cell">  <span class="cmt">// ... remaining old code omitted for brevity ...</span></td>
+            </tr>
+
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">1</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell"><span class="kw">import</span> { <span class="type">EventEmitter</span> } <span class="kw">from</span> <span class="str">'events'</span></td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">2</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell"><span class="kw">import</span> { <span class="type">Session</span><span class="op">,</span> <span class="type">SessionEvents</span> } <span class="kw">from</span> <span class="str">'../types'</span></td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">3</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell"></td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">4</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell"><span class="kw">export class</span> <span class="type">SessionManager</span> <span class="kw">extends</span> <span class="type">EventEmitter</span> {</td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">5</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">  <span class="kw">private</span> <span class="kw">readonly</span> <span class="var">sessions</span> <span class="op">=</span> <span class="kw">new</span> <span class="type">Map</span><span class="op">&lt;</span><span class="type">string</span><span class="op">,</span> <span class="type">Session</span><span class="op">&gt;</span>()</td>
+            </tr>
+            <tr class="line-add">
+              <td class="ln ln-old"></td>
+              <td class="ln ln-new">6</td>
+              <td class="sign-cell">+</td>
+              <td class="code-cell">  <span class="kw">private</span> <span class="var">cleanupTimer</span><span class="op">:</span> <span class="type">NodeJS.Timeout</span> <span class="op">|</span> <span class="kw">null</span> <span class="op">=</span> <span class="kw">null</span></td>
+            </tr>
+            <tr class="line-collapsed" onclick="expandCollapsed(this, 'terminal-5-new')">
+              <td colspan="4">··· 83 more added lines — click to expand ···</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="diff-footer">
+        <div class="action-hint">
+          <span class="key-hint"><kbd>y</kbd><kbd>Enter</kbd> <span class="key-sep">·</span> accept</span>
+          <span class="key-hint"><kbd>n</kbd><kbd>Esc</kbd> <span class="key-sep">·</span> reject</span>
+          <span class="key-hint"><kbd>e</kbd> <span class="key-sep">·</span> open in editor</span>
+          <span style="color:#6a737d; font-size:11px; margin-left:auto;">131 total changes</span>
+        </div>
+        <div class="action-btns">
+          <button class="btn btn-editor" onclick="openEditor('terminal-5')">e  editor</button>
+          <button class="btn btn-reject" onclick="doReject('terminal-5')">n  reject</button>
+          <button class="btn btn-accept" onclick="doAccept('terminal-5')">y  accept</button>
+        </div>
+      </div>
+
+      <div class="result-overlay" id="result-terminal-5"></div>
+    </div>
+  </div>
+
+  <!-- spacer -->
+  <div style="height: 40px;"></div>
+
+</div><!-- end demo-wrapper -->
+
+<script>
+  // ─── Action handlers ───
+
+  function doAccept(terminalId) {
+    const terminal = document.getElementById(terminalId)
+    const result   = document.getElementById('result-' + terminalId)
+    if (!result) return
+
+    // Disable buttons
+    toggleButtons(terminal, true)
+
+    result.className = 'result-overlay accepted'
+    result.innerHTML = `
+      <svg class="result-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+        <polyline points="20 6 9 17 4 12"/>
+      </svg>
+      <span>Change accepted — file updated</span>
+      <span style="margin-left:auto; color:#4ec9b0; font-size:11px; opacity:0.7;">
+        ${new Date().toLocaleTimeString()}
+      </span>
+    `
+
+    // Fade out the diff area
+    const diffScroll = terminal.querySelector('.diff-scroll')
+    if (diffScroll) {
+      diffScroll.style.transition = 'opacity 0.3s'
+      diffScroll.style.opacity = '0.35'
+    }
+  }
+
+  function doReject(terminalId) {
+    const terminal = document.getElementById(terminalId)
+    const result   = document.getElementById('result-' + terminalId)
+    if (!result) return
+
+    toggleButtons(terminal, true)
+
+    result.className = 'result-overlay rejected'
+    result.innerHTML = `
+      <svg class="result-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+      </svg>
+      <span>Change rejected — file unchanged</span>
+      <span style="margin-left:auto; color:#f48771; font-size:11px; opacity:0.7;">
+        ${new Date().toLocaleTimeString()}
+      </span>
+    `
+  }
+
+  function openEditor(terminalId) {
+    const result = document.getElementById('result-' + terminalId)
+    if (!result) return
+    result.className = 'result-overlay'
+    result.style.display = 'flex'
+    result.style.background = '#1a2a3a'
+    result.style.borderTopColor = '#2a4a5a'
+    result.innerHTML = `
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#4fc1ff" stroke-width="2" style="flex-shrink:0;">
+        <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/>
+      </svg>
+      <span style="color:#4fc1ff;">Opening in editor…</span>
+      <code style="color:#6a737d; font-size:11px; margin-left:auto;">$EDITOR</code>
+    `
+    setTimeout(() => {
+      result.style.display = 'none'
+    }, 1800)
+  }
+
+  function toggleButtons(terminal, disabled) {
+    terminal.querySelectorAll('.btn').forEach(btn => {
+      btn.disabled = disabled
+      btn.style.opacity = disabled ? '0.45' : '1'
+      btn.style.cursor  = disabled ? 'not-allowed' : 'pointer'
+    })
+  }
+
+  function expandCollapsed(row, id) {
+    const table = row.closest('table')
+    const rows = table.querySelectorAll('.collapsed-content')
+    rows.forEach(r => r.style.display = '')
+    row.style.display = 'none'
+  }
+
+  // ─── Keyboard shortcuts ───
+  document.addEventListener('keydown', (e) => {
+    // Find the first non-decided terminal
+    const terminals = ['terminal-1','terminal-2','terminal-3','terminal-5']
+    for (const id of terminals) {
+      const result = document.getElementById('result-' + id)
+      if (result && !result.classList.contains('accepted') && !result.classList.contains('rejected')) {
+        if (e.key === 'y' || e.key === 'Enter' && !e.shiftKey) {
+          doAccept(id)
+          e.preventDefault()
+          return
+        }
+        if (e.key === 'n' || e.key === 'Escape') {
+          doReject(id)
+          e.preventDefault()
+          return
+        }
+        if (e.key === 'e') {
+          openEditor(id)
+          return
+        }
+        break
+      }
+    }
+  })
+</script>
+
+</body>
+</html>

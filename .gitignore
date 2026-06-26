@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.env
+*.tar.gz
+out.txt
+.playwright-mcp/
+diff-review-1.png

@@ -23,7 +23,15 @@ export interface Tool {
   execute: (params: Record<string, string>) => Promise<string>
 }
 
+export interface Usage {
+  prompt_tokens: number
+  completion_tokens: number
+  total_tokens: number
+}
+
 export interface StreamResult {
   textContent: string
+  reasoningContent: string
   toolCalls: ToolCall[]
+  usage: Usage | null
 }

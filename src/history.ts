@@ -19,6 +19,7 @@ export class History {
   private readonly maxTurns: number
   private turns: Message[][] = []
   private summary: Message | null = null
+  private contextFiles: Message[] = []  // /add injected file contents
 
   constructor(system: Message, maxTurns: number) {
     this.system = system
@@ -35,7 +36,13 @@ export class History {
   get(): Message[] {
     const base: Message[] = [this.system]
     if (this.summary) base.push(this.summary)
+    if (this.contextFiles.length > 0) base.push(...this.contextFiles)
     return [...base, ...this.turns.flat()]
+  }
+
+  // Inject file content into context (persists for the session)
+  addContext(content: string): void {
+    this.contextFiles.push({ role: 'user', content: `[已添加到上下文]\n${content}` })
   }
 
   needsCompaction(): boolean {

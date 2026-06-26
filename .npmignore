@@ -1,0 +1,21 @@
+# Test files
+src/*.test.ts
+src/__tests__/
+
+# Dev/build
+tsconfig.json
+jest.config*
+
+# Docs and internal
+docs/
+.claude/
+install.sh
+deploy.py
+
+# Environment
+.env
+.env.*
+
+# Local outputs
+out.txt
+node_modules/

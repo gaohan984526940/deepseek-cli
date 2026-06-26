@@ -3,16 +3,10 @@ import * as path from 'node:path'
 
 const DS_MD = 'ds.md'
 
-// Walk up from cwd looking for ds.md, stop at filesystem root
+// Only look in cwd, not parent directories
 export function findDsMd(startDir: string = process.cwd()): string | null {
-  let dir = startDir
-  while (true) {
-    const candidate = path.join(dir, DS_MD)
-    if (fs.existsSync(candidate)) return candidate
-    const parent = path.dirname(dir)
-    if (parent === dir) return null
-    dir = parent
-  }
+  const candidate = path.join(startDir, DS_MD)
+  return fs.existsSync(candidate) ? candidate : null
 }
 
 export function loadDsMd(): { content: string; filePath: string } | null {
@@ -24,4 +18,18 @@ export function loadDsMd(): { content: string; filePath: string } | null {
   } catch {
     return null
   }
+}
+
+// Parse verify commands from ds.md.
+// Looks for lines matching:  verify: <command>
+// Example:  verify: npx tsc --noEmit && npm test
+export function loadVerifyCommands(): string[] {
+  const dsmd = loadDsMd()
+  if (!dsmd) return []
+  const cmds: string[] = []
+  for (const line of dsmd.content.split('\n')) {
+    const m = line.match(/^verify:\s*(.+)$/i)
+    if (m) cmds.push(m[1].trim())
+  }
+  return cmds
 }
